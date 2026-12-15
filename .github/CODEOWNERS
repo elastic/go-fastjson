@@ -1,1 +1,2 @@
-/.github/workflows @elastic/observablt-ci
+*       @elastic/obs-ds-intake-services
+/.github/workflows @elastic/obs-ds-intake-services @elastic/observablt-ci
