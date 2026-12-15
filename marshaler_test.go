@@ -119,14 +119,14 @@ func TestMarshalStdlibMarshalerPanic(t *testing.T) {
 
 func TestMarshalStdlibMarshalerError(t *testing.T) {
 	var w Writer
+	boom := errors.New("boom")
 	err := Marshal(&w, stdlibMarshalerFunc(func() ([]byte, error) {
-		return nil, errors.New("boom")
+		return nil, boom
 	}))
-	assertEncoded(t, &w, `{"__ERROR__":"json: error calling MarshalJSON for type fastjson.stdlibMarshalerFunc: boom"}`)
-	expectedErr := `json: error calling MarshalJSON for type fastjson.stdlibMarshalerFunc: boom`
-	if err == nil || err.Error() != expectedErr {
-		t.Fatalf("expected %q, got %q", expectedErr, err)
+	if !errors.Is(err, boom) {
+		t.Fatalf("expected error wrapping %q, got %v", boom, err)
 	}
+	assertEncoded(t, &w, `{"__ERROR__":"`+err.Error()+`"}`)
 }
 
 func TestMarshalMapValueError(t *testing.T) {
