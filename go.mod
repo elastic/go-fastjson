@@ -1,10 +1,10 @@
 module go.elastic.co/fastjson
 
-go 1.19
+go 1.24.0
 
-require golang.org/x/tools v0.9.3
+require golang.org/x/tools v0.40.0
 
 require (
-	golang.org/x/mod v0.10.0 // indirect
-	golang.org/x/sys v0.8.0 // indirect
+	golang.org/x/mod v0.31.0 // indirect
+	golang.org/x/sync v0.19.0 // indirect
 )

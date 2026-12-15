@@ -1,8 +1,11 @@
 package fastjson
 
 import (
+	"bytes"
+	"encoding/json"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestWriterReset(t *testing.T) {
@@ -36,6 +39,25 @@ func TestWriterTime(t *testing.T) {
 	assertEncoded(t, &w, `Thu, 01 Jan 1970 00:00:00 +0000`)
 }
 
+func TestWriterString(t *testing.T) {
+	var i rune
+	for i = 0; i < utf8.MaxRune; i++ {
+		s := string(i)
+		var w Writer
+		w.String(s)
+
+		expected, err := json.Marshal(s)
+		if err != nil {
+			t.Errorf("json.Marshal returned unexpected error: %v", err)
+		}
+
+		got := w.Bytes()
+		if !bytes.Equal(expected, got) {
+			t.Errorf("rune %d: expected '%s', got '%s'", i, expected, got)
+		}
+	}
+}
+
 func TestWriterStringEscapes(t *testing.T) {
 	var w Writer
 	w.StringContents("\t\r\n\\\"\x00")
@@ -62,6 +84,18 @@ func BenchmarkString(b *testing.B) {
 		for i := 0; i < b.N; i++ {
 			w.Reset()
 			w.String("foobarstring-go-fastjson")
+		}
+	})
+}
+
+func BenchmarkFloat(b *testing.B) {
+	w := Writer{
+		buf: make([]byte, 0, 1024),
+	}
+	b.Run("string", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			w.Reset()
+			Marshal(&w, 3.14+float64(i))
 		}
 	})
 }

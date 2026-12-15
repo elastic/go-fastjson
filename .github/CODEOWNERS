@@ -1,3 +1,2 @@
-# These owners will be the default owners for everything in
-# the repo.
 *       @elastic/obs-ds-intake-services
+/.github/workflows @elastic/obs-ds-intake-services @elastic/observablt-ci
