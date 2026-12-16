@@ -12,9 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+// Copyright 2023 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
 package fastjson
 
 import (
+	"slices"
 	"strconv"
 	"time"
 	"unicode/utf8"
@@ -105,72 +110,82 @@ func (w *Writer) String(s string) {
 	w.RawByte('"')
 }
 
-// Note: code below taken from mailru/easyjson, adapted to use Writer.
-
-const chars = "0123456789abcdef"
+// Note: code below adapted from Go's encoding/json/internal/jsonwire
+// (AppendQuote in encoding/json/v2), preserving fastjson's existing escaping
+// behavior (HTML characters, U+2028/U+2029, and \ufffd for invalid UTF-8).
 
 // StringContents is the same as String, but without the surrounding quotes.
 func (w *Writer) StringContents(s string) {
-	// Portions of the string that contain no escapes are appended as byte slices.
-
-	p := 0 // last non-escape symbol
-
-	for i := 0; i < len(s); {
-
-		if c := s[i]; c < utf8.RuneSelf {
-			if htmlSafeSet[c] {
-				i++
-				continue
-			}
-
-			// single-with character, need to escape
-			w.RawString(s[p:i])
-			switch c {
-			case '\\':
-				w.RawString(`\\`)
-			case '"':
-				w.RawString(`\"`)
-			case '\b':
-				w.RawString(`\b`)
-			case '\f':
-				w.RawString(`\f`)
-			case '\n':
-				w.RawString(`\n`)
-			case '\r':
-				w.RawString(`\r`)
-			case '\t':
-				w.RawString(`\t`)
-			default:
-				w.RawString(`\u00`)
-				w.RawByte(chars[c>>4])
-				w.RawByte(chars[c&0xf])
-			}
-
-			i++
-			p = i
-			continue
+	// Fast path: scan pure-ASCII strings that need no escaping.
+	for n := 0; uint(len(s)) > uint(n); n++ {
+		if c := s[n]; c >= utf8.RuneSelf || escapeASCII[c] != 0 {
+			w.stringContentsSlow(s, n)
+			return
 		}
-
-		// broken utf
-		runeValue, runeWidth := utf8.DecodeRuneInString(s[i:])
-		if runeValue == utf8.RuneError && runeWidth == 1 {
-			w.RawString(s[p:i])
-			w.RawString(`\ufffd`)
-			i++
-			p = i
-			continue
-		}
-
-		// jsonp stuff - tab separator and line separator
-		if runeValue == '\u2028' || runeValue == '\u2029' {
-			w.RawString(s[p:i])
-			w.RawString(`\u202`)
-			w.RawByte(chars[runeValue&0xf])
-			i += runeWidth
-			p = i
-			continue
-		}
-		i += runeWidth
 	}
-	w.RawString(s[p:])
+	w.RawString(s)
+}
+
+func (w *Writer) stringContentsSlow(s string, n int) {
+	var i int
+	dst := slices.Grow(w.buf, len(s))
+	for {
+		if c := s[n]; c < utf8.RuneSelf {
+			// Handle escaping of single-byte ASCII.
+			dst = append(dst, s[i:n]...)
+			dst = appendEscapedASCII(dst, c)
+			n++
+			i = n
+		} else {
+			// Handle multi-byte Unicode.
+			r, rn := utf8.DecodeRuneInString(s[n:])
+			n += rn
+			switch {
+			case r == utf8.RuneError && rn == 1:
+				dst = append(dst, s[i:n-rn]...)
+				dst = append(dst, `\ufffd`...)
+				i = n
+			case r == '\u2028' || r == '\u2029':
+				dst = append(dst, s[i:n-rn]...)
+				dst = appendEscapedUTF16(dst, uint16(r))
+				i = n
+			}
+		}
+		// Scan forward through ASCII bytes that need no escaping.
+		for uint(len(s)) > uint(n) {
+			if c := s[n]; c >= utf8.RuneSelf || escapeASCII[c] != 0 {
+				break
+			}
+			n++
+		}
+		if uint(len(s)) <= uint(n) {
+			break
+		}
+	}
+	w.buf = append(dst, s[i:]...)
+}
+
+func appendEscapedASCII(dst []byte, c byte) []byte {
+	switch c {
+	case '"', '\\':
+		dst = append(dst, '\\', c)
+	case '\b':
+		dst = append(dst, "\\b"...)
+	case '\f':
+		dst = append(dst, "\\f"...)
+	case '\n':
+		dst = append(dst, "\\n"...)
+	case '\r':
+		dst = append(dst, "\\r"...)
+	case '\t':
+		dst = append(dst, "\\t"...)
+	default:
+		dst = appendEscapedUTF16(dst, uint16(c))
+	}
+	return dst
+}
+
+func appendEscapedUTF16(dst []byte, x uint16) []byte {
+	const hex = "0123456789abcdef"
+	return append(dst, '\\', 'u', hex[(x>>12)&0xf], hex[(x>>8)&0xf], hex[(x>>4)&0xf], hex[(x>>0)&0xf])
 }
