@@ -170,6 +170,27 @@ func TestStringContents(t *testing.T) {
 	}
 }
 
+var stringBenchCases = []struct {
+	name string
+	s    string
+}{
+	{name: "Empty", s: ""},
+	{name: "Short3", s: "GET"},
+	{name: "Short", s: "hello"},
+	{name: "Short12", s: "transactions"},
+	{name: "UUID32", s: "4bf92f3577b34da6a3ce929d0e0e4736"},
+	{name: "NoEscape", s: "hello world this is a simple string"},
+	{name: "FewEscapes", s: "hello \"world\" this is a string"},
+	{name: "ManyEscapes", s: "\t\r\n\\\"\x00\t\r\n\\\"\x00"},
+	{name: "LongNoEscape", s: "the quick brown fox jumps over the lazy dog multiple times in this benchmark"},
+	{name: "UTF8", s: "hello 世界 مرحبا мир"},
+	{name: "HTMLEscape", s: "<script>alert('test')</script>"},
+	{name: "ASCII1K", s: strings.Repeat("a", 1024)},
+	{name: "ASCII4K", s: strings.Repeat("a", 4096)},
+	{name: "QuoteMid1K", s: strings.Repeat("a", 500) + "\"" + strings.Repeat("b", 500)},
+	{name: "UTF81K", s: strings.Repeat("世界", 200)},
+}
+
 func BenchmarkString(b *testing.B) {
 	w := Writer{
 		buf: make([]byte, 0, 1024),
@@ -180,6 +201,17 @@ func BenchmarkString(b *testing.B) {
 			w.String("foobarstring-go-fastjson")
 		}
 	})
+	for _, tc := range stringBenchCases {
+		b.Run(tc.name, func(b *testing.B) {
+			w := Writer{buf: make([]byte, 0, len(tc.s)*6+64)}
+			b.SetBytes(int64(len(tc.s)))
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				w.Reset()
+				w.String(tc.s)
+			}
+		})
+	}
 }
 
 func BenchmarkFloat(b *testing.B) {
@@ -195,23 +227,7 @@ func BenchmarkFloat(b *testing.B) {
 }
 
 func BenchmarkStringContents(b *testing.B) {
-	cases := []struct {
-		name string
-		s    string
-	}{
-		{name: "Short", s: "hello"},
-		{name: "NoEscape", s: "hello world this is a simple string"},
-		{name: "FewEscapes", s: "hello \"world\" this is a string"},
-		{name: "ManyEscapes", s: "\t\r\n\\\"\x00\t\r\n\\\"\x00"},
-		{name: "LongNoEscape", s: "the quick brown fox jumps over the lazy dog multiple times in this benchmark"},
-		{name: "UTF8", s: "hello 世界 مرحبا мир"},
-		{name: "HTMLEscape", s: "<script>alert('test')</script>"},
-		{name: "ASCII1K", s: strings.Repeat("a", 1024)},
-		{name: "ASCII4K", s: strings.Repeat("a", 4096)},
-		{name: "QuoteMid1K", s: strings.Repeat("a", 500) + "\"" + strings.Repeat("b", 500)},
-		{name: "UTF81K", s: strings.Repeat("世界", 200)},
-	}
-	for _, tc := range cases {
+	for _, tc := range stringBenchCases {
 		b.Run(tc.name, func(b *testing.B) {
 			w := Writer{buf: make([]byte, 0, len(tc.s)*6+64)}
 			b.SetBytes(int64(len(tc.s)))

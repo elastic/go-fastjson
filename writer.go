@@ -105,7 +105,6 @@ func (w *Writer) Time(t time.Time, layout string) {
 
 // String appends s, quoted and escaped, to the buffer.
 func (w *Writer) String(s string) {
-	w.buf = slices.Grow(w.buf, len(`"`)+len(s)+len(`"`))
 	w.RawByte('"')
 	w.StringContents(s)
 	w.RawByte('"')
@@ -117,27 +116,30 @@ func (w *Writer) String(s string) {
 
 // StringContents is the same as String, but without the surrounding quotes.
 func (w *Writer) StringContents(s string) {
-	var i, n int
+	// Fast path: scan pure-ASCII strings that need no escaping.
+	for n := 0; uint(len(s)) > uint(n); n++ {
+		if c := s[n]; c >= utf8.RuneSelf || escapeASCII[c] != 0 {
+			w.stringContentsSlow(s, n)
+			return
+		}
+	}
+	w.RawString(s)
+}
+
+func (w *Writer) stringContentsSlow(s string, n int) {
+	var i int
 	dst := slices.Grow(w.buf, len(s))
-	for uint(len(s)) > uint(n) {
+	for {
 		if c := s[n]; c < utf8.RuneSelf {
-			// Handle single-byte ASCII.
-			n++
-			if escapeASCII[c] == 0 {
-				continue // no escaping possibly needed
-			}
 			// Handle escaping of single-byte ASCII.
-			dst = append(dst, s[i:n-1]...)
+			dst = append(dst, s[i:n]...)
 			dst = appendEscapedASCII(dst, c)
+			n++
 			i = n
 		} else {
 			// Handle multi-byte Unicode.
 			r, rn := utf8.DecodeRuneInString(s[n:])
 			n += rn
-			if r != utf8.RuneError && r != '\u2028' && r != '\u2029' {
-				continue // no escaping possibly needed
-			}
-			// Handle escaping of multi-byte Unicode.
 			switch {
 			case r == utf8.RuneError && rn == 1:
 				dst = append(dst, s[i:n-rn]...)
@@ -149,8 +151,18 @@ func (w *Writer) StringContents(s string) {
 				i = n
 			}
 		}
+		// Scan forward through ASCII bytes that need no escaping.
+		for uint(len(s)) > uint(n) {
+			if c := s[n]; c >= utf8.RuneSelf || escapeASCII[c] != 0 {
+				break
+			}
+			n++
+		}
+		if uint(len(s)) <= uint(n) {
+			break
+		}
 	}
-	w.buf = append(dst, s[i:n]...)
+	w.buf = append(dst, s[i:]...)
 }
 
 func appendEscapedASCII(dst []byte, c byte) []byte {
